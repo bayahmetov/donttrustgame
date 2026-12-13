@@ -1,5 +1,6 @@
 """Проверка ссылок и паролей. Участник 2."""
 
+import re
 from urllib.parse import urlsplit
 
 TRUSTED_DOMAINS = frozenset({
@@ -9,6 +10,7 @@ TRUSTED_DOMAINS = frozenset({
     "shanyraqmarket.kz",
 })
 MAX_DISTANCE = 2
+LINK_PATTERN = re.compile(r"https?://\S+")
 
 COMMON_PASSWORDS = frozenset({
     "123456", "1234567", "12345678", "123456789", "1234567890", "111111",
@@ -106,14 +108,6 @@ def check_link(url):
         return result
 
     result["verdict"] = "unknown"
-    if url.strip().lower().startswith("http://"):
-        result["reasons"].append("Адрес начинается с http, а не https.")
-    if all(label.isdigit() for label in labels):
-        result["reasons"].append("Вместо названия сайта одни цифры.")
-        return result
-    if not domain.isascii() or "xn--" in domain:
-        result["reasons"].append("В адресе есть буквы из другого алфавита.")
-
     for trusted in sorted(TRUSTED_DOMAINS):
         trusted_name = trusted.split(".")[0]
         if trusted_name in labels[:-2]:
@@ -143,6 +137,23 @@ def check_link(url):
                 f"{_plural(distance, ('символ', 'символа', 'символов'))}."
             )
     return result
+
+
+def explain_links(text):
+    """Найти в тексте сообщения ссылки и объяснить поддельные.
+
+    Возвращает список готовых фраз для разбора, по одной на каждую
+    поддельную ссылку. Если таких ссылок нет, список пустой.
+    """
+    if not isinstance(text, str):
+        return []
+    phrases = []
+    for url in LINK_PATTERN.findall(text):
+        result = check_link(url.rstrip(".,!?)"))
+        if result["verdict"] == "lookalike":
+            reasons = " ".join(result["reasons"])
+            phrases.append(f"{result['domain']}: {reasons}")
+    return phrases
 
 
 def crack_time(password):
