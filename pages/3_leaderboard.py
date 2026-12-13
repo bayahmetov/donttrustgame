@@ -2,12 +2,29 @@
 
 import streamlit as st
 
+import ui
 from game import storage
+
+
+MEDALS = ("🥇", "🥈", "🥉")
+
+
+def show_podium(top):
+    """Карточки первых трёх мест."""
+    columns = st.columns(3)
+    for column, medal, leader in zip(columns, MEDALS, top):
+        column.markdown(
+            ui.stat_card(f"{medal} {leader['nick']}", leader["score"],
+                         f"<div class='nv-tip'>ответов: "
+                         f"{leader['answers']}</div>"),
+            unsafe_allow_html=True,
+        )
 
 
 def main():
     """Показать таблицу лучших игроков."""
-    st.title("Лидерборд")
+    ui.setup("Лидерборд", "🏆")
+    st.title("🏆 Лидерборд")
     try:
         leaders = storage.get_leaderboard()
     except storage.StorageError as error:
@@ -16,6 +33,7 @@ def main():
     if not leaders:
         st.info("Пока никто не играл. Будь первым.")
         return
+    show_podium(leaders[:3])
     rows = [
         {
             "Место": place,
