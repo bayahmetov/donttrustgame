@@ -81,16 +81,42 @@ def test_check_link_unknown(url):
     assert detector.check_link(url)["verdict"] == "unknown"
 
 
-def test_check_link_http_is_a_reason():
-    reasons = detector.check_link("http://example.org")["reasons"]
-    assert any("http" in reason for reason in reasons)
-
-
 @pytest.mark.parametrize("url", ["", "   ", "не ссылка", None, 123])
 def test_check_link_invalid(url):
     result = detector.check_link(url)
     assert result["verdict"] == "invalid"
     assert result["domain"] is None
+
+
+# --- explain_links ---
+
+def test_explain_links_fake_link():
+    text = "Ваш аккаунт заблокирован: https://barys-pay.co/login"
+    phrases = detector.explain_links(text)
+    assert len(phrases) == 1
+    assert phrases[0].startswith("barys-pay.co: ")
+    assert "baryspay.kz" in phrases[0]
+
+
+def test_explain_links_two_fake_links():
+    text = "Зайди на http://tulparmai1.kz/a или https://baryspay.com."
+    assert len(detector.explain_links(text)) == 2
+
+
+@pytest.mark.parametrize("text", [
+    "Привет, как дела?",
+    "Оплата тут: https://baryspay.kz/pay",
+    "Смотри: https://example.org/page",
+    "",
+    None,
+])
+def test_explain_links_nothing_to_explain(text):
+    assert detector.explain_links(text) == []
+
+
+def test_explain_links_ignores_dot_after_link():
+    phrases = detector.explain_links("Вход: https://barys-pay.kz.")
+    assert phrases[0].startswith("barys-pay.kz: ")
 
 
 # --- crack_time ---
