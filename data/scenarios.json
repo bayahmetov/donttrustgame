@@ -1,0 +1,17 @@
+[
+  {
+    "id": "d1_001",
+    "day": 1,
+    "category": "phishing",
+    "sender": "Barys Pay",
+    "text": "Ваш аккаунт заблокирован: https://barys-pay.co/login",
+    "is_scam": true,
+    "correct_actions": ["ignore", "report"],
+    "damage": 20,
+    "explanation": {
+      "slang": "Минус акк, бро. 💀",
+      "text": "Домен barys-pay.co вместо baryspay.kz, таймер, «уважаемый клиент».",
+      "real_life": "Банк не просит вводить данные по ссылке из письма."
+    }
+  }
+]
