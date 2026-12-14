@@ -1,9 +1,4 @@
-"""Ветвящийся диалог босса: граф реплик. Участник 1.
-
-Граф — словарь с ключами start и nodes. Каждый узел — реплика босса:
-либо со списком choices (ответы игрока, каждый ведёт в узел next),
-либо концовка с ключом ending ("safe", "partial" или "lose").
-"""
+"""Dialog logic and graph algorithms for the game."""
 
 import json
 from collections import deque
@@ -11,34 +6,37 @@ from pathlib import Path
 
 from game.storage import StorageError
 
-BOSS_FILE = Path(__file__).parent.parent / "data" / "boss.json"
+
+BOSS_FILE = Path(__file__).resolve().parent.parent / "data" / "boss.json"
 START_HP = 100
 SAFE_ENDING = "safe"
 
 
 def load_boss(path=BOSS_FILE):
-    """Прочитать граф диалога из JSON и проверить его.
-
-    Если файла нет, он испорчен или граф неправильный, будет StorageError.
-    """
+    """Load the boss dialog and validate its graph."""
     try:
         with open(path, encoding="utf-8") as file:
             graph = json.load(file)
-    except FileNotFoundError:
-        raise StorageError(f"Не найден файл босса: {path}") from None
+
+    except FileNotFoundError as error:
+        raise StorageError("Файл босса не найден") from error
+
     except (json.JSONDecodeError, UnicodeDecodeError) as error:
-        raise StorageError(f"Файл босса испорчен: {error}") from None
-    problems = validate_graph(graph)
-    if problems:
-        raise StorageError("Граф босса с ошибками: " + "; ".join(problems))
+        raise StorageError("Ошибка чтения файла босса") from error
+
+    errors = validate_graph(graph)
+
+    if errors:
+        raise StorageError("; ".join(errors))
+
     return graph
 
 
 class Dialog:
-    """Диалог с мошенником, где каждая реплика ведёт в свою ветку."""
+    """Manage the current state of a boss dialog."""
 
     def __init__(self, graph):
-        """Запомнить граф диалога и встать в начальный узел."""
+        """Initialize the dialog at its starting node."""
         self.graph = graph
         self.node_id = graph["start"]
         self.path = [self.node_id]
@@ -46,125 +44,171 @@ class Dialog:
 
     @property
     def node(self):
-        """Текущий узел графа."""
+        """Return the current dialog node."""
         return self.graph["nodes"][self.node_id]
 
     def choices(self):
-        """Ответы, которые сейчас может выбрать игрок."""
+        """Return available answers in the current node."""
         return self.node.get("choices", [])
 
     def is_over(self):
-        """Дошли ли до концовки."""
+        """Check whether the dialog has reached an ending."""
         return "ending" in self.node
 
-    def choose(self, i):
-        """Выбрать реплику номер i и перейти в следующий узел.
+    def choose(self, index):
+        """Choose an answer and move to the next dialog node.
 
-        Возвращает новый узел. Неверный номер — ValueError.
+        A wrong index raises ValueError.
         """
         choices = self.choices()
-        if not isinstance(i, int) or not 0 <= i < len(choices):
-            raise ValueError(f"Нет ответа с номером {i!r}")
-        choice = choices[i]
-        self.hp = max(0, self.hp - choice.get("damage", 0))
-        self.node_id = choice["next"]
+        if not isinstance(index, int) or not 0 <= index < len(choices):
+            raise ValueError(f"Нет ответа с номером {index!r}")
+
+        option = choices[index]
+        self.hp = max(0, self.hp - option.get("damage", 0))
+        self.node_id = option["next"]
         self.path.append(self.node_id)
         return self.node
 
     def hint(self):
-        """Номер ответа, который ведёт к безопасному финалу быстрее всего.
+        """Return the index of the answer on the shortest safe path (BFS).
 
-        Если безопасного финала отсюда нет, вернётся None.
+        None if no safe ending can be reached from here.
         """
         path = shortest_safe_path(self.graph, self.node_id)
         if path is None or len(path) < 2:
             return None
-        for index, choice in enumerate(self.choices()):
-            if choice["next"] == path[1]:
+
+        for index, option in enumerate(self.choices()):
+            if option["next"] == path[1]:
                 return index
         return None
 
 
 def neighbours(graph, node_id):
-    """Узлы, в которые можно попасть из node_id за один ответ."""
+    """Return all nodes reachable through the current node's answers."""
     node = graph["nodes"][node_id]
-    return [choice["next"] for choice in node.get("choices", [])]
+
+    return [
+        option["next"]
+        for option in node.get("choices", [])
+        if "next" in option
+    ]
 
 
 def can_reach_ending(graph, start):
-    """DFS: есть ли путь из start до любой концовки.
+    """Check whether DFS can find an ending from the given node."""
+    nodes = graph["nodes"]
 
-    Обходим граф стеком. visited нужен, чтобы не ходить по кругу:
-    в диалоге бывают циклы (босс возвращается к прошлой теме).
-    """
+    # Стек хранит узлы, которые DFS ещё должен проверить.
     stack = [start]
     visited = set()
+
     while stack:
-        node_id = stack.pop()
-        if node_id in visited:
+        current = stack.pop()
+
+        if current in visited:
             continue
-        visited.add(node_id)
-        if "ending" in graph["nodes"][node_id]:
+
+        visited.add(current)
+
+        # Если нашли концовку, путь существует.
+        if "ending" in nodes[current]:
             return True
-        stack.extend(neighbours(graph, node_id))
+
+        # Добавляем соседей в стек для дальнейшего обхода.
+        for next_node in neighbours(graph, current):
+            if next_node not in visited:
+                stack.append(next_node)
+
     return False
 
 
 def shortest_safe_path(graph, start=None):
-    """BFS: кратчайший путь от start до безопасной концовки.
+    """Find the shortest path to a safe ending using BFS."""
+    if start is None:
+        start = graph["start"]
 
-    Возвращает список id узлов от start до концовки или None.
-    BFS идёт «волнами»: сначала все узлы в 1 шаге, потом в 2 и т. д.,
-    поэтому первая найденная безопасная концовка — самая близкая.
-    """
-    start = graph["start"] if start is None else start
+    # Очередь обеспечивает обход в ширину.
     queue = deque([start])
+
+    # Запоминаем, откуда пришли в каждый узел.
+    # Это позволяет восстановить путь после поиска.
     came_from = {start: None}
+
     while queue:
-        node_id = queue.popleft()
-        if graph["nodes"][node_id].get("ending") == SAFE_ENDING:
+        current = queue.popleft()
+
+        node = graph["nodes"][current]
+
+        if node.get("ending") == SAFE_ENDING:
             path = []
-            while node_id is not None:
-                path.append(node_id)
-                node_id = came_from[node_id]
-            return path[::-1]
-        for next_id in neighbours(graph, node_id):
-            if next_id not in came_from:
-                came_from[next_id] = node_id
-                queue.append(next_id)
+            step = current
+
+            # Восстанавливаем путь от концовки к старту.
+            while step is not None:
+                path.append(step)
+                step = came_from[step]
+
+            path.reverse()
+            return path
+
+        for next_node in neighbours(graph, current):
+            if next_node not in came_from:
+                came_from[next_node] = current
+                queue.append(next_node)
+
     return None
 
 
 def validate_graph(graph):
-    """Проверить граф диалога. Вернуть список ошибок (пустой — всё ок).
-
-    Проверяем: есть start и nodes, все ссылки next ведут в существующие
-    узлы, у концовки нет ответов, у обычной реплики они есть,
-    и из каждой реплики есть путь до концовки (DFS).
-    """
-    if not isinstance(graph, dict) or not isinstance(graph.get("nodes"), dict):
+    """Check the dialog graph and return a list of validation errors."""
+    if not isinstance(graph, dict) or "nodes" not in graph:
         return ["нет словаря nodes"]
+
     nodes = graph["nodes"]
+
+    if not isinstance(nodes, dict):
+        return ["нет словаря nodes"]
+
     if graph.get("start") not in nodes:
         return ["узла start нет в nodes"]
-    problems = []
+
+    errors = []
+
     for node_id, node in nodes.items():
-        choices = node.get("choices", [])
-        if "ending" in node:
-            if choices:
-                problems.append(f"{node_id}: у концовки есть ответы")
+        if not isinstance(node, dict):
+            errors.append(f"{node_id}: некорректный узел")
             continue
-        if not choices:
-            problems.append(f"{node_id}: тупик без ответов и без концовки")
-        for choice in choices:
-            if choice.get("next") not in nodes:
-                problems.append(
-                    f"{node_id}: ответ ведёт в несуществующий узел "
-                    f"{choice.get('next')!r}"
+
+        options = node.get("choices", [])
+
+        if "ending" in node and options:
+            errors.append(f"{node_id}: у концовки есть ответы")
+
+        if "ending" not in node and not options:
+            errors.append(
+                f"{node_id}: тупик без ответов и без концовки"
+            )
+
+        for option in options:
+            next_node = option.get("next")
+
+            if next_node not in nodes:
+                errors.append(
+                    f"{node_id}: ссылка на несуществующий узел "
+                    f"{next_node!r}"
                 )
-    if problems:
-        return problems
+
+    # С битыми ссылками DFS упал бы, поэтому сначала их.
+    if errors:
+        return errors
+
+    # Проверяем, можно ли из каждого узла дойти до концовки.
     for node_id in nodes:
         if not can_reach_ending(graph, node_id):
-            problems.append(f"{node_id}: из этой реплики не дойти до концовки")
-    return problems
+            errors.append(
+                f"{node_id}: из этой реплики не дойти до концовки"
+            )
+
+    return errors
