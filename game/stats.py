@@ -2,7 +2,7 @@
 
 from matplotlib.figure import Figure
 
-from game import storage
+from game import storage, traps
 
 CATEGORY_NAMES = {
     "phishing": "Фишинг",
@@ -12,6 +12,11 @@ CATEGORY_NAMES = {
     "boss": "Босс",
 }
 UNKNOWN_CATEGORY = "Другое"
+# Ответы, которых нет в scenarios.json: ловушка от игры и босс.
+SPECIAL_CATEGORIES = {
+    traps.BONUS_TRAP["id"]: traps.BONUS_TRAP["category"],
+    "boss": "boss",
+}
 
 
 def get_summary(player_id, db_path=storage.DB_FILE,
@@ -23,10 +28,9 @@ def get_summary(player_id, db_path=storage.DB_FILE,
     errors — словарь «название категории: сколько ошибок».
     """
     attempts = storage.get_attempts(player_id, db_path=db_path)
-    categories = {
-        scenario.get("id"): scenario.get("category")
-        for scenario in storage.load_all_scenarios(scenarios_path)
-    }
+    categories = dict(SPECIAL_CATEGORIES)
+    for scenario in storage.load_all_scenarios(scenarios_path):
+        categories[scenario.get("id")] = scenario.get("category")
     errors = {}
     correct = 0
     score = 0
