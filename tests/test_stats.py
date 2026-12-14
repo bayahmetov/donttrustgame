@@ -63,6 +63,16 @@ def test_summary_unknown_category_and_scenario(db, scenarios_file):
     assert errors == {"something_new": 1, "Другое": 1}
 
 
+def test_summary_trap_and_boss_have_their_own_topics(db, scenarios_file):
+    player = storage.create_player("aidar", "1", db_path=db)
+    storage.save_attempt(player["id"], "trap_bonus", "reply", False, -30,
+                         db_path=db)
+    storage.save_attempt(player["id"], "boss", "end_code", False, -50,
+                         db_path=db)
+    errors = stats.get_summary(player["id"], db, scenarios_file)["errors"]
+    assert errors == {"Пароли и 2FA": 1, "Босс": 1}
+
+
 def test_get_attempts_keeps_order(db, player):
     attempts = storage.get_attempts(player["id"], db_path=db)
     assert [attempt["points"] for attempt in attempts] == [10, -20, -30, -30]
