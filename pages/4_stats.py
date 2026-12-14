@@ -2,12 +2,14 @@
 
 import streamlit as st
 
+import ui
 from game import stats, storage
 
 
 def main():
     """Показать цифры, график ошибок и кнопку скачивания отчёта."""
-    st.title("Статистика")
+    ui.setup("Статистика", "📊")
+    st.title("📊 Статистика")
     player = st.session_state.get("player")
     if player is None:
         st.info("Сначала войди в профиль на главном экране.")
@@ -21,10 +23,14 @@ def main():
     if summary["answers"] == 0:
         st.info("Ты ещё не ответил ни на одно сообщение.")
         return
-    answers, accuracy, score = st.columns(3)
-    answers.metric("Ответов", summary["answers"])
-    accuracy.metric("Верных", f"{summary['accuracy']}%")
-    score.metric("Очки", summary["score"])
+    ui.render(
+        '<div class="nv-row">'
+        + ui.stat_card("Ответов", summary["answers"])
+        + ui.stat_card("Верных", f"{summary['accuracy']}%",
+                       ui.bar(summary["accuracy"], "#16a34a"))
+        + ui.stat_card("Очки", summary["score"])
+        + "</div>"
+    )
     st.pyplot(figure)
     st.download_button(
         "Скачать отчёт",
