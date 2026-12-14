@@ -32,29 +32,38 @@ SECONDS_IN = (
 MILLION_YEARS = 31_536_000 * 1_000_000
 
 
-def levenshtein(first, second):
-    """Посчитать, сколько правок превращают строку first в second.
+def levenshtein(a, b):
+    """Посчитать расстояние Левенштейна между словами a и b.
 
-    Правка — это вставка, удаление или замена одного символа.
-    Таблица table[i][j] хранит ответ для первых i символов first
-    и первых j символов second. Сложность O(n * m).
+    dp[i][j] — сколько правок нужно, чтобы превратить первые i букв
+    слова a в первые j букв слова b. Время и память O(n * m).
     """
-    rows = len(first) + 1
-    columns = len(second) + 1
-    table = [[0] * columns for _ in range(rows)]
-    for i in range(rows):
-        table[i][0] = i
-    for j in range(columns):
-        table[0][j] = j
-    for i in range(1, rows):
-        for j in range(1, columns):
-            cost = 0 if first[i - 1] == second[j - 1] else 1
-            table[i][j] = min(
-                table[i - 1][j] + 1,         # удалить символ
-                table[i][j - 1] + 1,         # вставить символ
-                table[i - 1][j - 1] + cost,  # заменить или оставить
+    n = len(a)
+    m = len(b)
+
+    dp = [[0] * (m + 1) for _ in range(n + 1)]
+
+    for i in range(n + 1):
+        dp[i][0] = i
+
+    for j in range(m + 1):
+        dp[0][j] = j
+
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+
+            if a[i - 1] == b[j - 1]:
+                cost = 0
+            else:
+                cost = 1
+
+            dp[i][j] = min(
+                dp[i - 1][j] + 1,         # удалить букву
+                dp[i][j - 1] + 1,         # вставить букву
+                dp[i - 1][j - 1] + cost,  # заменить или оставить
             )
-    return table[-1][-1]
+
+    return dp[n][m]
 
 
 def extract_domain(url):

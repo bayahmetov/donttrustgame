@@ -5,7 +5,6 @@ import hmac
 import json
 import os
 import sqlite3
-from contextlib import closing
 from pathlib import Path
 
 DATA_DIR = Path(__file__).parent.parent / "data"
@@ -48,9 +47,9 @@ def load_all_scenarios(path=SCENARIOS_FILE):
         with open(path, encoding="utf-8") as file:
             scenarios = json.load(file)
     except FileNotFoundError:
-        raise StorageError(f"Не найден файл с сообщениями: {path}") from None
+        raise StorageError(f"Не найден файл с сообщениями: {path}")
     except (json.JSONDecodeError, UnicodeDecodeError) as error:
-        raise StorageError(f"Файл с сообщениями испорчен: {error}") from None
+        raise StorageError(f"Файл с сообщениями испорчен: {error}")
     if not isinstance(scenarios, list):
         raise StorageError("В файле с сообщениями должен быть список")
     return [scenario for scenario in scenarios if isinstance(scenario, dict)]
@@ -61,7 +60,7 @@ def load_scenarios(day, path=SCENARIOS_FILE):
 
     Если на этот день сообщений нет, вернётся пустой список.
     """
-    if not isinstance(day, int) or isinstance(day, bool):
+    if not isinstance(day, int):
         raise ValueError("Номер дня должен быть целым числом")
     return [
         scenario for scenario in load_all_scenarios(path)
@@ -80,36 +79,37 @@ def create_player(nick, password, db_path=DB_FILE):
         raise ValueError("Пароль не может быть пустым")
     salt = os.urandom(16)
     password_hash = _hash_password(password, salt)
+    connection = _connect(db_path)
     try:
-        with closing(_connect(db_path)) as connection, connection:
-            cursor = connection.execute(
-                "INSERT INTO players (nick, salt, password_hash) "
-                "VALUES (?, ?, ?)",
-                (nick, salt, password_hash),
-            )
-            return {"id": cursor.lastrowid, "nick": nick}
+        cursor = connection.execute(
+            "INSERT INTO players (nick, salt, password_hash) "
+            "VALUES (?, ?, ?)",
+            (nick, salt, password_hash),
+        )
+        connection.commit()
+        return {"id": cursor.lastrowid, "nick": nick}
     except sqlite3.IntegrityError:
-        raise ValueError(f"Ник «{nick}» уже занят") from None
+        raise ValueError(f"Ник «{nick}» уже занят")
     except sqlite3.Error as error:
-        raise StorageError(f"Ошибка базы: {error}") from None
+        raise StorageError(f"Ошибка базы: {error}")
+    finally:
+        connection.close()
 
 
 def check_login(nick, password, db_path=DB_FILE):
     """Проверить ник и пароль. Вернуть игрока или None, если не подошло."""
     if not isinstance(nick, str) or not isinstance(password, str):
         return None
-    try:
-        with closing(_connect(db_path)) as connection:
-            row = connection.execute(
-                "SELECT id, nick, salt, password_hash "
-                "FROM players WHERE nick = ?",
-                (nick.strip(),),
-            ).fetchone()
-    except sqlite3.Error as error:
-        raise StorageError(f"Ошибка базы: {error}") from None
-    if row is None:
+    rows = _select(
+        "SELECT id, nick, salt, password_hash FROM players WHERE nick = ?",
+        (nick.strip(),),
+        db_path,
+    )
+    if not rows:
         return None
-    player_id, saved_nick, salt, saved_hash = row
+    player_id, saved_nick, salt, saved_hash = rows[0]
+    # compare_digest сравнивает так, что по времени ответа нельзя понять,
+    # сколько первых байт хеша совпало.
     if not hmac.compare_digest(_hash_password(password, salt), saved_hash):
         return None
     return {"id": player_id, "nick": saved_nick}
@@ -122,41 +122,40 @@ def save_attempt(player_id, scenario_id, action, is_correct, points=0,
     points — сколько очков игрок получил (или потерял) за этот ответ.
     Если такого игрока нет, будет ValueError.
     """
+    connection = _connect(db_path)
     try:
-        with closing(_connect(db_path)) as connection, connection:
-            connection.execute(
-                "INSERT INTO attempts "
-                "(player_id, scenario_id, action, is_correct, points) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (player_id, scenario_id, action, int(bool(is_correct)),
-                 points),
-            )
+        connection.execute(
+            "INSERT INTO attempts "
+            "(player_id, scenario_id, action, is_correct, points) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (player_id, scenario_id, action, int(bool(is_correct)), points),
+        )
+        connection.commit()
     except sqlite3.IntegrityError:
-        raise ValueError(f"Игрока с id {player_id} нет в базе") from None
+        raise ValueError(f"Игрока с id {player_id} нет в базе")
     except sqlite3.Error as error:
-        raise StorageError(f"Ошибка базы: {error}") from None
+        raise StorageError(f"Ошибка базы: {error}")
+    finally:
+        connection.close()
 
 
 def get_attempts(player_id, db_path=DB_FILE):
     """Вернуть все ответы игрока по порядку: список словарей."""
-    try:
-        with closing(_connect(db_path)) as connection:
-            rows = connection.execute(
-                "SELECT scenario_id, action, is_correct, points "
-                "FROM attempts WHERE player_id = ? ORDER BY id",
-                (player_id,),
-            ).fetchall()
-    except sqlite3.Error as error:
-        raise StorageError(f"Ошибка базы: {error}") from None
-    return [
-        {
+    rows = _select(
+        "SELECT scenario_id, action, is_correct, points "
+        "FROM attempts WHERE player_id = ? ORDER BY id",
+        (player_id,),
+        db_path,
+    )
+    attempts = []
+    for scenario_id, action, is_correct, points in rows:
+        attempts.append({
             "scenario_id": scenario_id,
             "action": action,
             "is_correct": bool(is_correct),
             "points": points,
-        }
-        for scenario_id, action, is_correct, points in rows
-    ]
+        })
+    return attempts
 
 
 def get_leaderboard(limit=10, db_path=DB_FILE):
@@ -165,6 +164,7 @@ def get_leaderboard(limit=10, db_path=DB_FILE):
     В каждом словаре: nick, score (сумма очков), answers (сколько ответов).
     Если игроков нет, вернётся пустой список.
     """
+    # LEFT JOIN оставляет в таблице и тех игроков, у кого ещё нет ответов.
     query = """
         SELECT players.nick,
                COALESCE(SUM(attempts.points), 0) AS score,
@@ -175,23 +175,36 @@ def get_leaderboard(limit=10, db_path=DB_FILE):
         ORDER BY score DESC, players.nick ASC
         LIMIT ?
     """
-    try:
-        with closing(_connect(db_path)) as connection:
-            rows = connection.execute(query, (limit,)).fetchall()
-    except sqlite3.Error as error:
-        raise StorageError(f"Ошибка базы: {error}") from None
-    return [
-        {"nick": nick, "score": score, "answers": answers}
-        for nick, score, answers in rows
-    ]
+    leaders = []
+    for nick, score, answers in _select(query, (limit,), db_path):
+        leaders.append({"nick": nick, "score": score, "answers": answers})
+    return leaders
 
 
 def _connect(db_path):
     """Открыть базу и создать таблицы, если их ещё нет."""
-    connection = sqlite3.connect(db_path)
-    connection.execute("PRAGMA foreign_keys = ON")
-    connection.executescript(CREATE_TABLES)
+    try:
+        connection = sqlite3.connect(db_path)
+    except sqlite3.Error as error:
+        raise StorageError(f"Не открылась база: {error}")
+    try:
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.executescript(CREATE_TABLES)
+    except sqlite3.Error as error:
+        connection.close()
+        raise StorageError(f"Ошибка базы: {error}")
     return connection
+
+
+def _select(query, values, db_path):
+    """Выполнить запрос на чтение и вернуть все строки результата."""
+    connection = _connect(db_path)
+    try:
+        return connection.execute(query, values).fetchall()
+    except sqlite3.Error as error:
+        raise StorageError(f"Ошибка базы: {error}")
+    finally:
+        connection.close()
 
 
 def _hash_password(password, salt):
@@ -206,7 +219,7 @@ def _clean_nick(nick):
     if not isinstance(nick, str):
         raise ValueError("Ник должен быть строкой")
     nick = nick.strip()
-    if not MIN_NICK_LENGTH <= len(nick) <= MAX_NICK_LENGTH:
+    if len(nick) < MIN_NICK_LENGTH or len(nick) > MAX_NICK_LENGTH:
         raise ValueError(
             f"Ник должен быть от {MIN_NICK_LENGTH} "
             f"до {MAX_NICK_LENGTH} символов"
