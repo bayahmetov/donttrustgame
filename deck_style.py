@@ -264,9 +264,9 @@ html body .stApp {
   font-family: var(--cx-mono); }
 
 /* --- телефон из игры на тёмном фоне --- */
-.st-key-phone { box-shadow: 0 0 0 1px #2b3037,
+[class*="st-key-phone"] { box-shadow: 0 0 0 1px #2b3037,
   0 40px 90px -30px rgba(0, 0, 0, .95); animation: cx-rise .8s both; }
-.st-key-screen { color: #1b1d29; min-height: 540px; }
+[class*="st-key-screen"] { color: #1b1d29; min-height: 540px; }
 .cx-cap { font-family: var(--cx-mono); font-size: 10.5px;
   letter-spacing: .22em; text-transform: uppercase;
   color: var(--cx-dim); text-align: center; margin-top: 10px; }
@@ -287,6 +287,37 @@ html body .stApp {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01s !important;
     animation-iteration-count: 1 !important; }
+}
+
+/* --- режим печати: все слайды подряд, по слайду на страницу --- */
+[class*="st-key-print_"] { border-bottom: 1px dashed #2b3037;
+  padding-bottom: 28px; margin-bottom: 28px; }
+.cx-printbar { display: flex; gap: 18px; align-items: center;
+  justify-content: space-between; padding: 14px 18px; margin-bottom: 22px;
+  font-family: var(--cx-mono); font-size: 12px; letter-spacing: .12em;
+  color: var(--cx-muted); box-shadow: inset 0 0 0 1px #2b3037; }
+.cx-printbar b { color: var(--cx-ice); }
+@page { size: 1600px 900px; margin: 0; }
+@media print {
+  * { -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important; animation: none !important;
+    transition: none !important; }
+  html, body, .stApp, [data-testid="stAppViewContainer"],
+  [data-testid="stMain"], [data-testid="stMainBlockContainer"] {
+    height: auto !important; min-height: 0 !important;
+    overflow: visible !important; position: static !important; }
+  html, body { background: #07080a !important; }
+  .block-container { max-width: none !important; padding: 0 !important; }
+  .cx-lightbar, .cx-printbar, .st-key-cx_print_tools, iframe,
+  [data-testid="stStatusWidget"], [data-testid="stDecoration"] {
+    display: none !important; }
+  [class*="st-key-print_"] { height: 900px; overflow: hidden;
+    box-sizing: border-box; padding: 30px 44px; margin: 0;
+    border: none; break-after: page; page-break-after: always;
+    break-inside: avoid; }
+  .cx-count { --cx-n: var(--cx-to); }
+  .cx-graph .edge, .cx-wedge path, .cx-wedge line {
+    stroke-dashoffset: 0 !important; }
 }
 </style>
 <div class="cx-lightbar"></div>
@@ -400,3 +431,37 @@ def progress(index, total, title):
         segments.append(f'<i class="{state}"></i>')
     return (f'<div class="cx-prog">{"".join(segments)}</div>'
             f'<div class="cx-navt">{esc(title)}</div>')
+
+
+FULLSCREEN_HTML = """
+<style>
+  body { margin: 0; background: transparent; }
+  button { width: 100%; height: 42px; background: transparent;
+    color: #eef1f4; border: 1px solid #3a4048; cursor: pointer;
+    font: 12px "SF Mono", ui-monospace, Menlo, monospace;
+    letter-spacing: .18em; text-transform: uppercase;
+    clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px),
+      calc(100% - 10px) 100%, 0 100%, 0 10px); }
+  button:hover { background: #eef1f4; color: #050506; }
+</style>
+<button id="go">__LABEL__</button>
+<script>
+  const page = window.parent.document;
+  document.getElementById("go").onclick = () => {
+    __ACTION__
+  };
+</script>
+"""
+
+
+def tool_button(label, action):
+    """Кнопка с JavaScript внутри: полный экран или печать."""
+    return (FULLSCREEN_HTML.replace("__LABEL__", esc(label))
+            .replace("__ACTION__", action))
+
+
+FULLSCREEN_JS = (
+    "if (page.fullscreenElement) { page.exitFullscreen(); }"
+    " else { page.documentElement.requestFullscreen(); }"
+)
+PRINT_JS = "window.parent.print();"
