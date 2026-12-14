@@ -29,6 +29,17 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
+## Презентация
+
+```
+streamlit run presentation.py --server.port 8502
+```
+
+Листать стрелками ← →. По умолчанию 5-минутная версия, все слайды —
+`?full=1`. Кнопка «Full screen» — полный экран, «PDF» — все слайды
+подряд для сохранения в PDF (Chrome: Save as PDF, Margins: None,
+Background graphics: on). Текст выступления — `docs/SPEECH.md`.
+
 ## Тесты
 
 ```

@@ -2,6 +2,8 @@
 
 Запуск:  streamlit run presentation.py --server.port 8502
 Листать: кнопки внизу или стрелки ← → на клавиатуре.
+По умолчанию 5-минутная версия (9 слайдов), все 13 — ?full=1.
+Для PDF: кнопка «PDF» или ?print=1 — все слайды подряд.
 
 Слайды на английском. Живые блоки вызывают настоящий код игры
 из game/ и ui.py, поэтому всё, что видно на слайдах, — реальная работа
@@ -136,9 +138,12 @@ def english_time(seconds):
 
 # ---------- общие кусочки ----------
 
-def phone(scenario, hp=100, clock="09:41", inside=None):
-    """Нарисовать телефон из игры с сообщением; inside — что ещё внутри."""
-    with st.container(key="phone"), st.container(key="screen"):
+def phone(scenario, hp=100, clock="09:41", inside=None, key=""):
+    """Нарисовать телефон из игры с сообщением; inside — что ещё внутри.
+
+    key — хвост ключа, чтобы на одной странице печати было два телефона.
+    """
+    with st.container(key=f"phone{key}"), st.container(key=f"screen{key}"):
         ui.render(ui.status_bar(hp, clock))
         ui.render(ui.phone_screen(scenario, clock))
         if inside is not None:
@@ -184,7 +189,7 @@ def slide_problem():
     """Проблема: мошенники ломают не телефоны, а людей."""
     left, right = st.columns([1.35, 1], gap="large")
     with left:
-        show(ds.kicker("01", "The problem"))
+        show(ds.kicker(number(), "The problem"))
         show(ds.headline(
             "Scams don't hack phones.<br>They hack people.",
             "Phishing links, calls from a «bank security service», "
@@ -202,7 +207,7 @@ def slide_problem():
     with right:
         scenario = load_scenarios().get("d1_001")
         if scenario:
-            phone(scenario)
+            phone(scenario, key="_problem")
             show('<div class="cx-cap">Day 1 · real in-game message · '
                  "content in Russian</div>")
 
@@ -211,18 +216,16 @@ def slide_game():
     """Как устроена игра + живой мини-раунд на настоящем движке."""
     left, right = st.columns([1.2, 1], gap="large")
     with left:
-        show(ds.kicker("02", "The game"))
+        show(ds.kicker(number(), "The game"))
         show(ds.headline("Five days.<br>Four buttons.<br>One scammer."))
         days = "".join(ds.chip(f"{day} · {name}")
                        for _, name, day in CATEGORIES)
         show(f"<div>{days}{ds.chip('Day 5 · Boss call', 'solid')}</div>")
         show(ds.bullets([
-            "<b>Open · Reply · Ignore · Report</b> — every message, "
-            "same four choices",
-            "<b>+10</b> for a correct answer, <b>+5</b> bonus for every "
-            "3 in a row",
-            "Caught by a scam → you lose <b>HP</b> (the battery)",
-            "False alarm on a normal message → you lose <b>points only</b>",
+            "<b>Open · Reply · Ignore · Report</b> — four choices for "
+            "every message",
+            "Right → <b>+10</b> and an explanation. Scammed → you lose "
+            "<b>HP</b>, the battery",
             "<b>Meta-traps:</b> the game itself tries to scam you — "
             "fake update, cheat code, «+500 for your password»",
         ]))
@@ -276,7 +279,7 @@ def live_round():
 
 def slide_architecture():
     """Архитектура слоями и кто что делал."""
-    show(ds.kicker("03", "Architecture & team"))
+    show(ds.kicker(number(), "Architecture & team"))
     show(ds.headline("Three layers. Two people.",
                      "<b>game/</b> never imports Streamlit, so all logic "
                      "is plain Python and can be tested without the UI."))
@@ -310,7 +313,7 @@ def slide_architecture():
 
 def slide_structures():
     """Какие структуры данных и почему именно они."""
-    show(ds.kicker("04", "Data structures"))
+    show(ds.kicker(number(), "Data structures"))
     show(ds.headline("The right structure for each job."))
     rows = (
         ("deque", "engine · inbox", "The queue of incoming messages"),
@@ -341,7 +344,7 @@ def slide_heap():
     """Куча: адаптивный выбор сообщения, с живой очередью."""
     left, right = st.columns([1, 1.05], gap="large")
     with left:
-        show(ds.kicker("05", "Algorithm 1 · Heap") + ds.owner("P1"))
+        show(ds.kicker(number(), "Algorithm 1 · Heap") + ds.owner("P1"))
         show(ds.headline("Train the weakest skill first.",
                          "After every mistake the game re-ranks the inbox. "
                          "The topic you fail most comes next."))
@@ -393,7 +396,7 @@ def slide_boss():
     graph = load_boss_graph()
     left, right = st.columns([1, 1.55], gap="large")
     with left:
-        show(ds.kicker("06", "Algorithms 2 & 3 · Graph") + ds.owner("P1"))
+        show(ds.kicker(number(), "Algorithms 2 & 3 · Graph") + ds.owner("P1"))
         show(ds.headline("The boss is a graph.",
                          "Day 5: a call from «bank security». Every reply "
                          "is an edge, every ending is a node."))
@@ -505,7 +508,7 @@ def slide_levenshtein():
     """Левенштейн: живая проверка ссылки и таблица динамики."""
     left, right = st.columns([1, 1.15], gap="large")
     with left:
-        show(ds.kicker("07", "Algorithm 4 · Levenshtein") + ds.owner("P2"))
+        show(ds.kicker(number(), "Algorithm 4 · Levenshtein") + ds.owner("P2"))
         show(ds.headline("One letter away from your money.",
                          "Fake domains copy real ones with 1–2 edits. "
                          "The edit distance catches them."))
@@ -520,6 +523,7 @@ def slide_levenshtein():
             "Compare with a <b>whitelist</b> of real domains (frozenset)",
             "Distance <b>1–2</b> → «lookalike», 0 with another zone → fake",
             "<b>O(n·m)</b> time and memory, n, m = domain lengths",
+            "Passwords: never stored — only a <b>salted PBKDF2 hash</b>",
         ], wait=0.4))
     with right:
         url = st.text_input("Live · paste a link",
@@ -597,7 +601,7 @@ def slide_passwords():
     """Пароли: хеш с солью и оценка времени подбора."""
     left, right = st.columns([1, 1.1], gap="large")
     with left:
-        show(ds.kicker("08", "Passwords") + ds.owner("P2"))
+        show(ds.kicker(number(), "Passwords") + ds.owner("P2"))
         show(ds.headline("We never store your password.",
                          "Only a salted hash. Even we can't read it."))
         show(ds.bullets([
@@ -643,7 +647,7 @@ def slide_errors():
     """Обработка ошибок: ломаем программу вживую."""
     left, right = st.columns([1, 1.1], gap="large")
     with left:
-        show(ds.kicker("09", "Validation & errors"))
+        show(ds.kicker(number(), "Validation & errors"))
         show(ds.headline("Try to break it.",
                          "Bad input gets a clear message instead of a "
                          "crash."))
@@ -736,7 +740,7 @@ def slide_testing():
     total = sum(counts.values())
     left, right = st.columns([1, 1.1], gap="large")
     with left:
-        show(ds.kicker("10", "Testing"))
+        show(ds.kicker(number(), "Testing"))
         show(ds.headline(f"{total} automated tests.",
                          "pytest checks the rules, the algorithms, the "
                          "database and the game content itself."))
@@ -750,6 +754,8 @@ def slide_testing():
             "missing files, duplicate nicknames",
             "Content tests: every scam accepts Ignore and Report, every "
             "fake link is explained",
+            "Bad input → <b>clear message, not a crash</b> "
+            "(StorageError, ValueError)",
         ], wait=0.6))
     with right:
         biggest = max(counts.values(), default=1)
@@ -793,7 +799,7 @@ def slide_demo():
     """Живое демо: план и кнопка в игру."""
     left, right = st.columns([1.1, 1], gap="large")
     with left:
-        show(ds.kicker("11", "Live demo"))
+        show(ds.kicker(number(), "Live demo"))
         show('<div class="cx-hero" style="font-size:clamp(56px,8vw,120px)">'
              "Let's<br>play.</div>")
         st.link_button("Open the game  ↗", GAME_URL, key="cx_open_game")
@@ -813,7 +819,7 @@ def slide_demo():
 
 def slide_closing():
     """Ограничения, планы, ИИ и вопросы."""
-    show(ds.kicker("12", "Wrap-up"))
+    show(ds.kicker(number(), "Wrap-up"))
     show('<div class="cx-hero" style="font-size:clamp(52px,7vw,108px)">'
          "Questions?</div>")
     blocks = (
@@ -858,8 +864,36 @@ SLIDES = (
     ("Questions", slide_closing),
 )
 
+SHORT_DECK = ("Title", "Problem", "The game", "Heap", "Boss graph",
+              "Levenshtein", "Testing", "Live demo", "Questions")
+
 
 # ---------- навигация ----------
+
+def active_slides():
+    """Слайды показа: 5-минутная версия, или все 13 с ?full=1 в адресе."""
+    if st.query_params.get("full") == "1":
+        return SLIDES
+    return tuple(s for s in SLIDES if s[0] in SHORT_DECK)
+
+
+def number():
+    """Номер текущего слайда для подписи над заголовком."""
+    if "print_number" in st.session_state:
+        return f"{st.session_state['print_number'] + 1:02d}"
+    return f"{current_slide() + 1:02d}"
+
+
+def printing():
+    """Открыт ли режим печати (?print=1): все слайды подряд для PDF."""
+    return st.query_params.get("print") == "1"
+
+
+def print_link():
+    """Адрес режима печати для текущей версии презентации."""
+    full = "&full=1" if st.query_params.get("full") == "1" else ""
+    return f"?print=1{full}"
+
 
 def current_slide():
     """Номер текущего слайда: из памяти сессии или из ?slide= в адресе."""
@@ -868,35 +902,62 @@ def current_slide():
             start = int(st.query_params.get("slide", 1)) - 1
         except ValueError:
             start = 0
-        st.session_state["slide"] = min(max(start, 0), len(SLIDES) - 1)
+        last = len(active_slides()) - 1
+        st.session_state["slide"] = min(max(start, 0), last)
     return st.session_state["slide"]
 
 
 def go(step):
     """Перейти на step слайдов вперёд или назад."""
-    index = min(max(current_slide() + step, 0), len(SLIDES) - 1)
+    index = min(max(current_slide() + step, 0), len(active_slides()) - 1)
     st.session_state["slide"] = index
     st.query_params["slide"] = str(index + 1)
 
 
 def navigation(index):
     """Нижняя панель: назад, прогресс, вперёд (и стрелки на клавиатуре)."""
-    back, middle, forward = st.columns([1, 6, 1])
+    slides = active_slides()
+    back, screen, middle, pdf, forward = st.columns([1, 1.1, 5, 1.1, 1])
     back.button("←  Back", key="cx_prev", on_click=go, args=(-1,),
                 disabled=index == 0, shortcut="Left", width="stretch")
+    with screen:
+        st.iframe(ds.tool_button("⛶ Full screen", ds.FULLSCREEN_JS),
+                  height=44)
+    pdf.link_button("PDF ↗", print_link(), key="cx_pdf", width="stretch")
     forward.button("Next  →", key="cx_next", on_click=go, args=(1,),
-                   disabled=index == len(SLIDES) - 1, shortcut="Right",
+                   disabled=index == len(slides) - 1, shortcut="Right",
                    width="stretch")
     with middle:
-        show(ds.progress(index, len(SLIDES), SLIDES[index][0]))
+        show(ds.progress(index, len(slides), slides[index][0]))
+
+
+def print_deck():
+    """Все слайды подряд, каждый на своей странице PDF."""
+    slides = active_slides()
+    show('<div class="cx-printbar"><span><b>PDF mode</b> · '
+         f"{len(slides)} slides · wait 3 seconds for the animations, then "
+         "save. Chrome: Destination <b>Save as PDF</b>, Margins "
+         "<b>None</b>, <b>Background graphics</b> on.</span></div>")
+    with st.container(key="cx_print_tools"):
+        st.iframe(ds.tool_button("🖨 Save as PDF", ds.PRINT_JS),
+                  height=44)
+    for index, (title, draw) in enumerate(slides):
+        st.session_state["print_number"] = index
+        with st.container(key=f"print_{index}"):
+            show(ds.top_bar(index, len(slides), title))
+            draw()
+    del st.session_state["print_number"]
 
 
 def deck():
     """Одна страница-презентация."""
     st.markdown(ui.CSS + ds.CSS, unsafe_allow_html=True)
+    if printing():
+        print_deck()
+        return
     index = current_slide()
-    title, draw = SLIDES[index]
-    show(ds.top_bar(index, len(SLIDES), title))
+    title, draw = active_slides()[index]
+    show(ds.top_bar(index, len(active_slides()), title))
     with st.container(key="slide_body"):
         draw()
     navigation(index)
