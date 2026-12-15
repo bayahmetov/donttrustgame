@@ -48,6 +48,17 @@ ACTION_LABELS = {
     "report": "🚩 Пожаловаться",
 }
 DEMO_IDS = ("d1_001", "d2_001", "d1_004", "d3_001", "d4_001")
+TEST_NOTES = {
+    "test_detector": "Levenshtein, fake links, password strength",
+    "test_storage": "sign-up, login, salted hash, leaderboard",
+    "test_engine": "points, streaks, HP, report-on-scam rule",
+    "test_dialog": "boss graph, DFS, BFS, hint",
+    "test_traps": "+500 bonus trap, password review",
+    "test_stats": "summary by topic, chart, report",
+    "test_selector": "heap order, weak topics first",
+    "test_scenarios_format": "message format, unique ids",
+    "test_content": "all days complete, every fake link explained",
+}
 HEAP_DEMO_PER_DAY = 2
 NODE_BOX = (132, 36)
 NODE_POSITIONS = {
@@ -762,9 +773,11 @@ def slide_testing():
         bars = []
         for i, (name, count) in enumerate(sorted(
                 counts.items(), key=lambda item: -item[1])):
+            note = TEST_NOTES.get(name, "")
             bars.append(
-                f'<div class="cx-row"><span>{ds.esc(name)}.py</span>'
-                f"<span>{count}</span></div>"
+                f'<div class="cx-row"><span>{ds.esc(name)}.py '
+                f'<span style="color:var(--cx-dim)">· {ds.esc(note)}'
+                f"</span></span><span>{count}</span></div>"
                 f'<div class="cx-bar"><i style="width:'
                 f'{count / biggest * 100:.0f}%;animation-delay:'
                 f'{0.2 + i * 0.07:.2f}s"></i></div>')
@@ -773,26 +786,90 @@ def slide_testing():
                      width="stretch"):
             st.session_state["test_run"] = run_tests()
         if st.session_state.get("test_run"):
-            show(f'<div class="cx-term">{st.session_state["test_run"]}'
-                 "</div>")
+            show('<div class="cx-term" style="min-height:0">'
+                 f'{st.session_state["test_run"]}</div>')
+        else:
+            show('<div class="cx-term" style="min-height:0">'
+                 f"{sample_checks_html()}</div>")
 
 
 def run_tests():
-    """Запустить pytest и вернуть итоговую строку в виде HTML."""
+    """Запустить pytest и вернуть результат по файлам в виде HTML."""
     started = time.perf_counter()
     try:
-        run = subprocess.run([sys.executable, "-m", "pytest", "-q"],
+        run = subprocess.run([sys.executable, "-m", "pytest", "-v"],
                              cwd=ROOT, capture_output=True, text=True,
                              timeout=300)
     except (OSError, subprocess.TimeoutExpired) as error:
         return f'<div class="err">✗ {ds.esc(error)}</div>'
     seconds = time.perf_counter() - started
+    passed = {}
+    failed = {}
+    for line in run.stdout.splitlines():
+        if "::" not in line:
+            continue
+        name = Path(line.split("::")[0]).stem
+        if " PASSED" in line:
+            passed[name] = passed.get(name, 0) + 1
+        elif " FAILED" in line or " ERROR" in line:
+            failed[name] = failed.get(name, 0) + 1
+    files = []
+    for name in sorted(set(passed) | set(failed),
+                       key=lambda item: -passed.get(item, 0)):
+        bad = failed.get(name, 0)
+        tone, mark = ("err", "✗") if bad else ("ok", "✓")
+        result = f"{passed.get(name, 0)} passed"
+        if bad:
+            result += f", {bad} failed"
+        files.append(f'<div class="{tone}">{mark} {ds.esc(name)} '
+                     f"— {result}</div>")
     lines = [line for line in run.stdout.splitlines() if line.strip()]
-    summary = lines[-1] if lines else "no output"
+    summary = lines[-1].strip("= ") if lines else "no output"
     tone = "ok" if run.returncode == 0 else "err"
-    return (f'<div class="dim">$ pytest -q</div>'
-            f'<div class="{tone}">{ds.esc(summary)}</div>'
-            f'<div class="dim">wall time {seconds:.1f}s</div>')
+    grid = ('<div style="display:grid;grid-template-columns:1fr 1fr;'
+            f'column-gap:18px">{"".join(files)}</div>')
+    return ('<div class="dim">$ pytest -v</div>' + grid
+            + f'<div class="{tone}"><b>{ds.esc(summary)}</b></div>'
+            + f'<div class="dim">wall time {seconds:.1f}s</div>')
+
+
+def sample_checks():
+    """Несколько проверок, посчитанных прямо сейчас: что, ждём, получили."""
+    boss = load_boss_graph()
+    game = engine.GameSession({"id": 0, "nick": "demo"}, [{
+        "id": "x", "category": "phishing", "is_scam": True, "damage": 20,
+        "correct_actions": ["ignore"], "explanation": {},
+    }])
+    game.next_scenario()
+    answer = game.answer("open")
+    return (
+        ('levenshtein("baryspay", "barys-pay")', 1,
+         detector.levenshtein("baryspay", "barys-pay")),
+        ('check_link("https://barys-pay.co")', "lookalike",
+         detector.check_link("https://barys-pay.co")["verdict"]),
+        ('check_link("https://baryspay.kz")', "trusted",
+         detector.check_link("https://baryspay.kz")["verdict"]),
+        ('check_link("not a link")', "invalid",
+         detector.check_link("not a link")["verdict"]),
+        ('crack_time("123456"), seconds', 0,
+         detector.crack_time("123456")["seconds"]),
+        ("open a scam with damage 20 → HP", 80, answer["hp"]),
+        ("shortest safe path of the boss, steps", 1,
+         len(dialog.shortest_safe_path(boss) or []) - 1),
+    )
+
+
+def sample_checks_html():
+    """Таблица проверок для слайда."""
+    rows = []
+    for text, expected, got in sample_checks():
+        tone, mark = ("ok", "✓") if expected == got else ("err", "✗")
+        rows.append(
+            f'<div class="{tone}">{mark} {ds.esc(text)} '
+            f'<span class="dim">expected</span> {ds.esc(expected)} '
+            f'<span class="dim">got</span> {ds.esc(got)}</div>')
+    return ('<div class="dim">what one test looks like — computed live'
+            "</div>" + "".join(rows))
 
 
 def slide_demo():
